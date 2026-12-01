@@ -1,0 +1,13 @@
+ventas = read("data/ventas.csv")
+
+stats = ventas:
+    dropna()
+    groupby(producto)
+    summarize(prom = mean(precio), max_v = max(total), min_v = min(total), conteo = count(cantidad))
+    sort(prom, "desc")
+
+plot line(stats) {
+    x: producto,
+    y: prom,
+    title: "Precio Promedio por Producto"
+}

@@ -13,6 +13,9 @@ env/
 # ANTLR preview cache (from VS Code / IDE extensions)
 .antlr/
 
+# Generated compiler output
+output/
+
 # Antigravity assistant internal skills and agents
 .agents/
 .agent/
@@ -24,3 +27,6 @@ docs/diseno_lexico.md
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Laboratories Docs
+docs/labs/*
