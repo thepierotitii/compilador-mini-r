@@ -1,11 +1,16 @@
 import sys
 import os
+import argparse
+import subprocess
 from antlr4 import *
 from antlr4.error.ErrorListener import ErrorListener
 
 from src.generated.MiniRLexer import MiniRLexer
 from src.generated.MiniRParser import MiniRParser
 from src.seman_visitor import SemanVisitor as SemanticVisitor
+from src.ir_generator import IRGeneratorVisitor
+from src.code_generator import PythonCodeGenerator
+
 
 # listener para capturar errores sintacticos sin detener el script
 class CustomSyntaxErrorListener(ErrorListener):
@@ -21,7 +26,7 @@ class CustomSyntaxErrorListener(ErrorListener):
         })
 
 
-def run_pipeline(file_path):
+def run_pipeline(file_path, out_dir="output", show_ir=False, execute=False):
     print(f" EJECUTANDO: {file_path}")
 
     if not os.path.exists(file_path):
@@ -31,7 +36,7 @@ def run_pipeline(file_path):
     with open(file_path, "r", encoding="utf-8") as f:
         codigo_fuente = f.read()
 
-    # analisis lexico y sintactico
+    # 1. analisis lexico y sintactico
     input_stream = InputStream(codigo_fuente)
     lexer = MiniRLexer(input_stream)
     tokens = CommonTokenStream(lexer)
@@ -43,45 +48,82 @@ def run_pipeline(file_path):
 
     tree = parser.program()
 
-    # si hay errores sintacticos, los mostramos
     if syntax_listener.errors:
         print("[!] Errores sintacticos detectados:")
         for err in syntax_listener.errors:
             print(f"   - L{err['line']}:C{err['column']} -> {err['message']}")
         return False
 
-    # analisis semantico
+    # 2. analisis semantico
     visitor = SemanticVisitor(base_path=".")
     visitor.visit(tree)
 
-    # reporte de resultados
     if visitor.errors:
         print(f"[X] Se encontraron {len(visitor.errors)} error(es) semantico(s):")
         for err in visitor.errors:
             print(f"   - L{err['line']}:C{err['column']} -> {err['message']}")
         return False
-    else:
-        print("[V] Analisis semantico exitoso! No se detectaron errores.")
-        print("    Tabla de simbolos resultante:")
-        for id_name, meta in visitor.symbol_table.items():
-            print(f"      * {id_name}: {meta}")
-        return True
+
+    print("[V] Analisis semantico exitoso! No se detectaron errores.")
+    print("    Tabla de simbolos resultante:")
+    for id_name, meta in visitor.symbol_table.items():
+        print(f"      * {id_name}: {meta}")
+
+    # 3. generacion de codigo intermedio (IR)
+    base_name = os.path.splitext(os.path.basename(file_path))[0]
+    os.makedirs(out_dir, exist_ok=True)
+    ir_path = os.path.join(out_dir, f"{base_name}.ir")
+    py_path = os.path.join(out_dir, f"{base_name}.py")
+
+    ir_gen = IRGeneratorVisitor(visitor.table)
+    ir_program = ir_gen.generate(tree)
+    ir_program.save(ir_path)
+    print(f"    [IR] Codigo intermedio generado: {ir_path}")
+
+    if show_ir:
+        print("    --- IR ---")
+        for line in ir_program.to_text().splitlines():
+            print(f"      {line}")
+
+    # 4. generacion de codigo destino (Python / Pandas / Matplotlib)
+    plot_dir = os.path.join(out_dir, "plots")
+    codegen = PythonCodeGenerator(plot_dir=plot_dir, show_plots=False)
+    py_code = codegen.generate(ir_program, source_name=file_path)
+    codegen.save(py_code, py_path)
+    print(f"    [PY] Codigo destino generado: {py_path}")
+
+    # 5. ejecucion opcional del codigo generado
+    if execute:
+        print(f"    [RUN] Ejecutando {py_path}...")
+        result = subprocess.run([sys.executable, py_path], capture_output=True, text=True)
+        if result.returncode == 0:
+            print("    [RUN] Ejecucion completada correctamente.")
+        else:
+            print(f"    [RUN] Error durante la ejecucion:\n{result.stderr}")
+            return False
+
+    return True
 
 
 def main():
-    if len(sys.argv) > 1:
-        # ejecutar archivo especifico indicado como argumento
-        filepath = sys.argv[1]
-        run_pipeline(filepath)
+    arg_parser = argparse.ArgumentParser(description="Compilador Mini-R (Front-end, Semántica, IR y Generación de Código)")
+    arg_parser.add_argument("filepath", nargs="?", help="Ruta del archivo .mr a compilar (opcional)")
+    arg_parser.add_argument("--out-dir", default="output", help="Directorio de salida para archivos .ir y .py")
+    arg_parser.add_argument("--show-ir", action="store_true", help="Mostrar el código intermedio (IR) en consola")
+    arg_parser.add_argument("--run", action="store_true", help="Ejecutar el código Python generado")
+
+    args = arg_parser.parse_args()
+
+    if args.filepath:
+        run_pipeline(args.filepath, out_dir=args.out_dir, show_ir=args.show_ir, execute=args.run)
     else:
-        # si no se pasa argumento, ejecutar todos los archivos de la carpeta examples
         examples_dir = "examples"
         if os.path.exists(examples_dir):
             files = sorted([f for f in os.listdir(examples_dir) if f.endswith(".mr") or f.endswith(".txt")])
             if files:
                 for filename in files:
                     filepath = os.path.join(examples_dir, filename)
-                    run_pipeline(filepath)
+                    run_pipeline(filepath, out_dir=args.out_dir, show_ir=args.show_ir, execute=args.run)
             else:
                 print(f"[!] No se encontraron archivos de prueba en '{examples_dir}'.")
         else:
