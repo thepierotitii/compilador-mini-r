@@ -2,7 +2,7 @@
 
 **Mini-R** es un lenguaje de programación de dominio específico (DSL) diseñado para simplificar el análisis, transformación y visualización de datos. Transforma operaciones de manipulación de datos en un modelo declarativo, claro e intuitivo basado en bloques de transformación (`:`).
 
-El proyecto está desarrollado utilizando **ANTLR4** para el front-end (análisis léxico y sintáctico) y **Python** para el analizador semántico (Visitor) y el driver principal.
+El proyecto está desarrollado utilizando **ANTLR4** para el front-end (análisis léxico y sintáctico) y **Python** para el analizador semántico (Visitor), generación de código intermedio (IR), generación de código destino (`pandas` + `matplotlib`) y el driver principal.
 
 ---
 
@@ -18,8 +18,13 @@ compilador-mini-r/
 │   │   ├── MiniRParser.py
 │   │   ├── MiniRVisitor.py
 │   │   └── MiniRListener.py
+│   ├── ast_nodes.py                     # Nodos inmutables (@dataclass) del AST propio
+│   ├── ast_builder.py                   # Constructor de AST a partir del Parse Tree (ANTLR4)
 │   ├── seman_visitor.py                 # Analizador semántico (recorrido del AST y chequeo de reglas)
-│   └── symbol_table.py                  # Gestión de la Tabla de Símbolos y metadatos de tipos
+│   ├── symbol_table.py                  # Gestión de la Tabla de Símbolos y metadatos de tipos
+│   ├── ir.py                            # Definición de IR (tres direcciones, cuádruplos y triples)
+│   ├── ir_generator.py                  # Generador de Representación Intermedia (AST -> IR)
+│   └── code_generator.py                # Generador de código destino Python (IR -> Pandas/Matplotlib)
 ├── data/                                # Archivos de datos de entrada (.csv)
 │   └── ventas.csv
 ├── examples/                            # Programas de prueba en Mini-R (.mr)
@@ -34,9 +39,11 @@ compilador-mini-r/
 │   ├── 09_error_redefinicion.mr         # Error semántico: Redefinición incompatible de tipos
 │   ├── 10_error_propiedad_plot.mr       # Error semántico: Propiedad obligatoria faltante en plot
 │   └── 11_error_division_cero.mr        # Error semántico: División estática por cero
+├── tests/                               # Pruebas automatizadas del compilador
+│   └── test_compiler.py                 # Suite unittest (validación end-to-end y errores semánticos)
 ├── docs/                                # Documentación formal del proyecto
 │   └── arquitectura_compilador.md       # Especificación formal de arquitectura y diseño
-├── main.py                              # Driver principal CLI del compilador
+├── main.py                              # Driver principal CLI (--tokens, --show-ir, --run, --out-dir)
 ├── test_grammar.py                      # Script de pruebas sintácticas independientes
 ├── requirements.txt                     # Dependencias del proyecto
 └── README.md
@@ -116,12 +123,14 @@ python main.py
 uv run python main.py
 ```
 
-Para analizar un archivo específico de Mini-R:
+Para analizar y compilar un archivo específico de Mini-R (generando `.ir` y `.py` en `output/`):
 
 ```bash
 python main.py examples/01_bar.mr
+# Mostrar tokens, IR, cuádruplos y ejecutar el código generado:
+python main.py examples/01_bar.mr --tokens --show-ir --run
 # O utilizando uv:
-uv run python main.py examples/01_bar.mr
+uv run python main.py examples/01_bar.mr --tokens --show-ir --run
 ```
 
 ### 3. Ejecutar Pruebas Sintácticas Independientes (`test_grammar.py`)
@@ -134,6 +143,16 @@ python test_grammar.py
 uv run python test_grammar.py
 ```
 
+### 4. Ejecutar Pruebas Automatizadas End-to-End (`unittest`)
+
+Para validar compilación, generación de IR, ejecución de código destino, gráficos generados y detección de errores semánticos:
+
+```bash
+python -m unittest tests/test_compiler.py -v
+# O utilizando uv:
+uv run python -m unittest tests/test_compiler.py -v
+```
+
 ---
 
 ## Hitos de Desarrollo
@@ -141,4 +160,4 @@ uv run python test_grammar.py
 - [x] **Configuración Inicial:** Repositorio y especificación base.
 - [x] **Hito 1 (Semana 7):** Front-end inicial (Diseño léxico, gramática ANTLR4, derivaciones por la izquierda, semántica base de 2+ errores y driver simple).
 - [x] **Hito 2 (Semana 12):** Expansión del compilador y manejo de al menos 6 errores semánticos.
-- [ ] **Hito 3 (Semana 15):** Back-end, generación de código e integración end-to-end.
+- [x] **Hito 3 (Semana 15):** Back-end, generación de código intermedio/destino e integración end-to-end.

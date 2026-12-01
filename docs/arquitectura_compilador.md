@@ -1,25 +1,25 @@
 # Arquitectura del Compilador Mini-R
 
-**Curso:** Compiladores  
-**Hito:** Segundo Avance (Hito 2 - Semana 12)  
+**Curso:** Teoría de Compiladores  
+**Hito:** Trabajo Final (Hito 3 - Semana 15)  
 **Lenguaje Diseñado:** Mini-R (DSL Declarativo para Análisis y Visualización de Datos)  
 
 ---
 
 ## 1. Visión General de la Arquitectura
 
-El compilador de **Mini-R** está diseñado siguiendo la arquitectura clásica de compiladores en tres etapas principales: **Front-end**, **Middle-end (Semántica y Tabla de Símbolos)** y **Back-end**. Su objetivo es procesar scripts declarativos de manipulación y graficación de datos, validando preventivamente esquemas de datos, consistencia dimensional y reglas de tipado estático antes de la ejecución o generación de código.
+El compilador de **Mini-R** está diseñado siguiendo la arquitectura clásica de compiladores en tres etapas principales: **Front-end**, **Middle-end (Semántica y Tabla de Símbolos)** y **Back-end (Generación de Código Intermedio y Código Destino)**. Su objetivo es procesar scripts declarativos de manipulación y graficación de datos, validando preventivamente esquemas de datos, consistencia dimensional y reglas de tipado estático antes de emitir representación intermedia y código ejecutable.
 
 ```mermaid
 flowchart TD
     subgraph FRONTEND ["1. Front-end (ANTLR4)"]
         A["Código Fuente Mini-R (.mr)"] --> B["Analizador Léxico (MiniRLexer)"]
         B -->|Flujo de Tokens| C["Analizador Sintáctico (MiniRParser)"]
-        C -->|Parse Tree / Árbol Sintáctico| D["Árbol de Derivación Concreto"]
+        C -->|Parse Tree| D["Constructor de AST (ASTBuilder -> Program)"]
     end
 
     subgraph MIDDLEEND ["2. Middle-end (Análisis Semántico)"]
-        D --> E["Visitor Semántico (SemanVisitor)"]
+        D -->|AST Inmutable| E["Visitor Semántico (SemanVisitor)"]
         F[("Tabla de Símbolos (SymbolTable)")] <-->|Registro y Consulta de Símbolos| E
         G[("Esquema CSV en Disco (data/*.csv)")] -.->|Lectura de Cabeceras| E
         E --> H{"¿Errores Semánticos?"}
@@ -27,9 +27,10 @@ flowchart TD
         H -->|No| J["AST Validado"]
     end
 
-    subgraph BACKEND ["3. Back-end"]
-        J --> K["Generador de Código Intermedio / LLVM IR"]
-        K --> L["Ejecutable / Runtime de Procesamiento"]
+    subgraph BACKEND ["3. Back-end (IR y Generación de Código)"]
+        J --> K["Generador de IR (IRGeneratorVisitor)"]
+        K -->|output/*.ir| L["Generador de Código Python (PythonCodeGenerator)"]
+        L -->|output/*.py| M["Ejecución Runtime (Pandas + Matplotlib / PNG)"]
     end
 ```
 
@@ -51,9 +52,12 @@ Implementado mediante **ANTLR4** con gramática unificada en `grammar/MiniR.g4`:
    - Modela las transformaciones encadenadas mediante bloques delimitados por dos puntos (`:`), permitiendo una sintaxis limpia sin sobrecarga visual.
    - Aplica precedencia estricta de operadores en las expresiones mediante ordenamiento de alternativas (operadores unarios > multiplicativos > aditivos > relacionales > lógicos).
 
-3. **Manejador de Errores Sintácticos (`CustomSyntaxErrorListener`):**
-   - Desacopla la detención abrupta de ANTLR mediante un listener personalizado en `main.py`.
-   - Captura y acumula todos los errores sintácticos con número de línea, columna y símbolo inesperado para reportarlos ordenadamente al usuario.
+3. **Manejador de Errores Léxicos y Sintácticos (`CustomErrorListener`):**
+   - Desacopla la detención abrupta de ANTLR mediante listeners personalizados en `main.py` conectados tanto a `MiniRLexer` como a `MiniRParser`.
+   - Captura y acumula errores léxicos y sintácticos por separado con número de línea, columna y mensaje para reportarlos ordenadamente al usuario.
+
+4. **Construcción del AST Propio (`ASTBuilder` y `ast_nodes.py`):**
+   - Transforma el Parse Tree de ANTLR4 en un Árbol de Sintaxis Abstracta inmutable (`@dataclass(frozen=True)`), desacoplando las fases semántica y de generación de código del parser.
 
 ---
 
@@ -126,12 +130,10 @@ classDiagram
 
 ---
 
-### 2.3. Back-end (Fase Proyectada - Hito 3)
-La arquitectura está diseñada para desacoplar el análisis de la síntesis de código:
-- Una vez que el `SemanVisitor` confirma que `len(errors) == 0`, el árbol sintáctico decorado con los metadatos de la `SymbolTable` es transferido al generador de código.
-- En el Hito 3, se implementará un `CodeGeneratorVisitor` que traducirá las estructuras validadas a:
-  - Generación de código intermedio (LLVM IR / runtime de ejecución en Python).
-  - Emisión de instrucciones optimizadas para renderizado de gráficos y procesamiento de tablas.
+### 2.3. Back-end (Generación de IR y Código Destino)
+La arquitectura desacopla el análisis de la síntesis de código en dos subfases implementadas en [`src/ir.py`](../src/ir.py), [`src/ir_generator.py`](../src/ir_generator.py) y [`src/code_generator.py`](../src/code_generator.py):
+- **Representación Intermedia (`IRGeneratorVisitor` -> `IRProgram`):** Traduce el AST validado a instrucciones de tres direcciones orientadas a pipelines de datos (`LOAD_CSV`, `COPY`, `COL`, `BINOP`, `UNOP`, `DROPNA`, `FILTER`, `ADD_COL`, `SELECT`, `GROUPBY`, `SUMMARIZE`, `SORT`, `PLOT`) usando temporales `t0, t1, ...`, con soporte para exportación a cuádruplos (`to_quadruples()`), triples (`to_triples()`) y archivos `.ir`.
+- **Generación de Código Destino (`PythonCodeGenerator`):** Traduce el `IRProgram` a scripts ejecutables en Python utilizando `pandas` para el procesamiento tabular y `matplotlib` para la exportación de gráficos `.png` en `output/plots/`.
 
 ---
 
@@ -144,8 +146,13 @@ compilador/
 │   └── .antlr/                    # Archivos auxiliares de la extensión del IDE
 ├── src/
 │   ├── __init__.py                # Módulo Python principal
-│   ├── seman_visitor.py           # Analizador semántico (Visitor completo)
+│   ├── ast_nodes.py               # Nodos inmutables (@dataclass) del AST propio
+│   ├── ast_builder.py             # Constructor del AST desde Parse Tree
+│   ├── seman_visitor.py           # Analizador semántico (Visitor sobre AST)
 │   ├── symbol_table.py            # Estructura y gestión de la Tabla de Símbolos
+│   ├── ir.py                      # Estructuras IRInstruction, IRProgram, cuádruplos y triples
+│   ├── ir_generator.py            # Generador de código intermedio (AST -> IR)
+│   ├── code_generator.py          # Generador de código Python (Pandas + Matplotlib)
 │   └── generated/                 # Clases generadas automáticamente por ANTLR4
 │       ├── MiniRLexer.py
 │       ├── MiniRParser.py
@@ -165,6 +172,8 @@ compilador/
 │   ├── 09_error_redefinicion.mr   # Caso error: Redefinición incompatible
 │   ├── 10_error_propiedad_plot.mr # Caso error: Propiedad obligatoria faltante en plot
 │   └── 11_error_division_cero.mr  # Caso error: División estática por cero
+├── tests/
+│   └── test_compiler.py           # Suite unittest end-to-end y casos de error
 ├── docs/
 │   └── arquitectura_compilador.md # Este documento de diseño y arquitectura
 ├── main.py                        # Driver CLI principal del compilador
@@ -179,11 +188,11 @@ compilador/
 
 El flujo de control del compilador se orquesta mediante el siguiente algoritmo:
 
-1. **Entrada:** Recibe la ruta de un archivo `.mr` por línea de comandos (o procesa el directorio `examples/` por defecto).
+1. **Entrada:** Recibe la ruta de un archivo `.mr` por línea de comandos (o procesa el directorio `examples/` por defecto), además de las banderas opcionales `--out-dir`, `--show-ir` y `--run`.
 2. **Lectura:** Carga el código fuente en memoria como un `InputStream`.
 3. **Tokenización:** El `MiniRLexer` emite el `CommonTokenStream`.
 4. **Parseo:** El `MiniRParser` construye el árbol `program`. Si se registran errores sintácticos mediante `CustomSyntaxErrorListener`, se detiene la ejecución y se reportan con código de salida erróneo.
 5. **Pase Semántico:** Se instancia `SemanVisitor(base_path=".")` y se ejecuta `visitor.visit(tree)`.
-6. **Resolución:**
-   - Si `visitor.errors` contiene elementos, se imprime cada error semántico con formato `Línea:Columna -> Mensaje` y finaliza con código de error.
-   - Si no hay errores, se imprime la confirmación de éxito y se visualiza el estado final de la `SymbolTable`.
+   - Si `visitor.errors` contiene elementos, se imprime cada error semántico con formato `Línea:Columna -> Mensaje` y finaliza el análisis de ese archivo.
+   - Si no hay errores, se visualiza el estado final de la `SymbolTable`.
+6. **Generación de IR y Código Python:** `IRGeneratorVisitor` genera el archivo `<nombre>.ir` y `PythonCodeGenerator` emite `<nombre>.py` dentro de `output/`. Si se indica `--run`, ejecuta el script Python resultante para producir los gráficos en `output/plots/`.

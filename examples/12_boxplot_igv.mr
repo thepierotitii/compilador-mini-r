@@ -1,0 +1,12 @@
+ventas = read("data/ventas.csv")
+igv = 1.18
+
+ventas_igv = ventas:
+    dropna()
+    add(total_igv = total * igv)
+    sort(total_igv, "desc")
+
+plot boxplot(ventas_igv) {
+    x: total_igv,
+    title: "Distribucion de Ventas con IGV"
+}

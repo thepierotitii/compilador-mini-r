@@ -1,0 +1,11 @@
+ventas = read("data/ventas.csv")
+
+catalogo = ventas:
+    select(producto, precio, cantidad)
+    sort(precio, "asc")
+
+plot bar(catalogo) {
+    x: producto,
+    y: precio,
+    title: "Precio por Producto"
+}

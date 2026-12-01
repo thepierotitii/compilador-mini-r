@@ -1,0 +1,20 @@
+ventas = read("data/ventas.csv")
+umbral = 30
+factor_desc = 0.90
+
+ofertas = ventas:
+    filter(precio >= umbral or cantidad > 1)
+    add(precio_desc = precio * factor_desc)
+    sort(precio_desc, "asc")
+
+plot scatter(ofertas) {
+    x: cantidad,
+    y: precio_desc,
+    title: "Cantidad vs Precio con Descuento"
+}
+
+plot pie(ofertas) {
+    x: cliente,
+    y: precio_desc,
+    title: "Participacion de Clientes con Descuento"
+}

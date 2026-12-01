@@ -27,3 +27,6 @@ docs/diseno_lexico.md
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Laboratories Docs
+docs/labs/*
