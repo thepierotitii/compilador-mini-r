@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 import json
 
 
@@ -61,6 +61,43 @@ class IRProgram:
         )
         self.instructions.append(instr)
         return instr
+
+    def to_quadruples(self) -> List[Tuple[str, Any, Any, Optional[str]]]:
+        """Convierte el programa IR al formato de cuádruplos (op, arg1, arg2, result)."""
+        quads: List[Tuple[str, Any, Any, Optional[str]]] = []
+        for instr in self.instructions:
+            if instr.op == "BINOP" and len(instr.args) >= 3:
+                op = str(instr.args[0]).strip('"\'')
+                arg1, arg2 = instr.args[1], instr.args[2]
+            elif instr.op == "UNOP" and len(instr.args) >= 2:
+                op = str(instr.args[0]).strip('"\'')
+                arg1, arg2 = instr.args[1], None
+            else:
+                op = instr.op
+                arg1 = instr.args[0] if len(instr.args) > 0 else None
+                arg2 = instr.args[1] if len(instr.args) > 1 else None
+            quads.append((op, arg1, arg2, instr.result))
+        return quads
+
+    def to_triples(self) -> List[Tuple[str, Any, Any]]:
+        """Convierte los cuádruplos a triples (op, arg1, arg2) referenciando temporales por índice."""
+        quads = self.to_quadruples()
+        temp_index: Dict[str, str] = {}
+        triples: List[Tuple[str, Any, Any]] = []
+
+        def _resolve(val: Any) -> Any:
+            if isinstance(val, str) and val in temp_index:
+                return temp_index[val]
+            return val
+
+        for idx, (op, arg1, arg2, result) in enumerate(quads):
+            if op in ("ASSIGN", "COPY") and arg2 is None:
+                triples.append((op, result, _resolve(arg1)))
+            else:
+                triples.append((op, _resolve(arg1), _resolve(arg2)))
+            if result is not None and result.startswith("t") and result[1:].isdigit():
+                temp_index[result] = f"({idx})"
+        return triples
 
     def to_text(self) -> str:
         return "\n".join(str(instr) for instr in self.instructions)
